@@ -1,5 +1,6 @@
 import os
 import json
+import subprocess
 import requests
 from datetime import datetime, timedelta
 from dataclasses import dataclass
@@ -26,7 +27,8 @@ class BuildMetadata:
 def getNextRelease():
     # 取得目前 repo 的最新 release 版本
     releases = requests.get(f"https://api.github.com/repos/{REPO}/releases", headers={'Authorization': f"token {GITHUB_TOKEN}"}).json()
-    print(releases)
+    # 排除草稿：發版中途失敗留下的草稿不算已發佈
+    releases = [r for r in releases if not r["draft"]]
     latestReleaseVersion = int(releases[0]["tag_name"].split(".")[0])
     print(f"Latest release in our repo: version {latestReleaseVersion}")
 
@@ -75,7 +77,7 @@ def createReleaseDraft(release, buildMetadata):
     fields = { 
         'name': f'M{release.version}',
         'tag_name': f'{release.version}.0.0',
-        'draft': False,
+        'draft': True,
         'body': body
     }
     headers = {'accept': 'application/vnd.github.v3+json', 'Authorization': f'token {GITHUB_TOKEN}'}
@@ -93,18 +95,16 @@ def uploadReleaseAsset(url, assetLocalPath, assetName):
         print(response)
     return success
 
-def createPullRequest(release, head):
+def git(*args):
+    return subprocess.run(["git", *args], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+def publishRelease(releaseURL, commit):
+    # 公開草稿時才會建立 tag，target_commitish 讓 tag 指到已更新 Package.swift 的 commit
     headers = {'accept': 'application/vnd.github.v3+json', 'Authorization': f'token {GITHUB_TOKEN}'}
-    body = { 
-        'title': f'Release M{release.version}',
-        'head': head,
-        'base': 'latest',
-        'body': 'Created by an automated sotfware 🤖'
-    }
-    response = requests.post(f"https://api.github.com/repos/{REPO}/pulls", json = body, headers = headers)
-    success = response.status_code == requests.codes.created
+    response = requests.patch(releaseURL, json = {'draft': False, 'target_commitish': commit}, headers = headers)
+    success = response.status_code == requests.codes.ok
     if not success:
-        print(response)
+        print(response, response.text)
     return success
 
 if __name__ == "__main__":
@@ -154,11 +154,6 @@ if __name__ == "__main__":
 
     print(f"✅ Successfully created new draft release in github: {githubReleaseDraft['url']}")
 
-    # Create new branch with code changes
-    print("➡️ Creating local branch...")
-    releaseBranch = f'release-M{nextRelease.version}'
-    os.system(f'git checkout -b {releaseBranch}')
-
     # Change code
     print("➡️ Applying code changes...")
     os.system(f"sed -i '' -E 's/[0-9]+.0.0\/WebRTC-M[0-9]+/{nextRelease.version}.0.0\/WebRTC-M{nextRelease.version}/g' Package.swift WebRTC-lib.podspec")
@@ -175,24 +170,23 @@ if __name__ == "__main__":
     cartageJSONWrite.close()
 
 
-    # Commit and push
+    # 先推送新版設定，再公開 release，順序不能對調
     print("➡️ Commiting and pushing code to remote...")
-    os.system(f'git add Package.swift WebRTC-lib.podspec README.md WebRTC.json')
-    os.system(f'git commit -m "Updated files for release M{nextRelease.version}"')
-    os.system(f'git push origin {releaseBranch}')
+    git("add", "Package.swift", "WebRTC-lib.podspec", "README.md", "WebRTC.json")
+    git("commit", "--allow-empty", "-m", f"Updated files for release M{nextRelease.version}")
+    git("push", "origin", "HEAD:latest")
 
-    # Create PR
-    print("➡️ Creating pull request...")
-    prResult = createPullRequest(nextRelease, releaseBranch)
-    if not prResult:
-        print("❌ Failed creating pull request in github")
+    # Publish release
+    print("➡️ Publishing release...")
+    if not publishRelease(githubReleaseDraft['url'], git("rev-parse", "HEAD")):
+        print("❌ Failed publishing release in github")
         os._exit(os.EX_SOFTWARE)
 
     # Notify about the new release via Telegram bot
     if TELEGRAM_TOKEN and TELEGRAM_CHAT_ID:
         print("➡️ Sending Telegram notification...")
         bot = telegram.Bot(token=TELEGRAM_TOKEN)
-        message = f"New WebRTC Release M{nextRelease.version} is now available.\nCheck the PR here: https://github.com/{REPO}/pulls"
+        message = f"New WebRTC Release M{nextRelease.version} is now available.\nCheck the release here: https://github.com/{REPO}/releases/tag/{nextRelease.version}.0.0"
         bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
 
     print(f"✅ Done")

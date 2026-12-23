@@ -2,11 +2,8 @@ name: WebRTC Release
 run-name: WebRTC Release
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 12 * * *'
 permissions:
   contents: write
-  pull-requests: write
 jobs:
   Build-Script:
     runs-on: macos-latest
@@ -23,7 +20,7 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.x"
-      - name: Running WebRTC weekly release checks
+      - name: Running WebRTC release checks
         run: |
           sh clean.sh
           pip install requests python-telegram-bot
