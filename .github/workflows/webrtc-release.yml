@@ -2,6 +2,9 @@ name: WebRTC Release
 run-name: WebRTC Release
 on:
   workflow_dispatch:
+  schedule:
+    # 每週四 12:00 UTC（台灣時間 20:00）
+    - cron: '0 12 * * 4'
 permissions:
   contents: write
 jobs:
