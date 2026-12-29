@@ -8,7 +8,29 @@ on:
 permissions:
   contents: write
 jobs:
+  # 先用 Linux 檢查，有新版才要 macOS 機器（macOS 常常分不到）
+  Check-Version:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+      - name: Set up Python 3.x
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Check for new stable version
+        id: check
+        run: |
+          pip install requests python-telegram-bot
+          python -u scripts/release.py --check
+  # webrtc-release-retry.yml 用這個 job 名稱判斷有沒有分到機器，改名要一起改
   Build-Script:
+    needs: Check-Version
+    if: needs.Check-Version.outputs.should_build == 'true'
     runs-on: macos-latest
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

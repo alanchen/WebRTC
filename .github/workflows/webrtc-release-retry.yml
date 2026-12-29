@@ -1,0 +1,26 @@
+name: WebRTC Release Retry
+run-name: WebRTC Release Retry
+# WebRTC Release 因為沒分到機器而失敗時，每隔 30 分鐘重跑一次，最多 5 次。
+# 其他原因的失敗（例如 build 錯誤）不會重跑。
+on:
+  workflow_run:
+    workflows: ["WebRTC Release"]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+  contents: read
+jobs:
+  Retry:
+    # 只接第一次執行；後續的重跑由同一個 job 追蹤
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+      - name: Retry if no runner was acquired
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash scripts/retry_release.sh

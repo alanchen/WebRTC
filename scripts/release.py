@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import subprocess
 import requests
@@ -115,6 +116,14 @@ if __name__ == "__main__":
     # Get next release details
     print("➡️ Fetching latest stable release...")
     nextRelease = getNextRelease()
+
+    # 只檢查有沒有新版，結果寫給 workflow 決定要不要用 macOS 機器 build
+    if "--check" in sys.argv:
+        shouldBuild = "true" if nextRelease else "false"
+        print(f"should_build={shouldBuild}")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"should_build={shouldBuild}\n")
+        sys.exit(0)
 
     if nextRelease is None:
         print("ℹ️  No new stable version available. Skipping build")
